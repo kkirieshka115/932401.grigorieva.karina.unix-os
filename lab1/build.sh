@@ -27,7 +27,8 @@ case "$OUTPUT" in
         ;;
 esac
 
-WORK_DIR=
+LAUNCH_DIR=$(pwd)
+WORK_DIR=""
 
 cleanup() {
     rc=$?
@@ -40,69 +41,69 @@ cleanup() {
 
 trap cleanup EXIT HUP INT QUIT PIPE TERM
 
-WORK_DIR=$(mktemp -d) || {
+WORK_DIR=$(mktemp -d)
+if [ -z "$WORK_DIR" ] || [ ! -d "$WORK_DIR" ]; then
     echo "Ошибка: не удалось создать временный каталог" >&2
     exit 5
-}
-
-SOURCE_DIR=$(cd "$(dirname "$SOURCE")" && pwd) || {
-    echo "Ошибка: не удалось определить каталог исходного файла" >&2
-    exit 6
-}
-SOURCE_NAME=$(basename "$SOURCE")
-
-if ! cp "$SOURCE" "$WORK_DIR/$SOURCE_NAME"; then
-    echo "Ошибка: не удалось скопировать исходный файл во временный каталог" >&2
-    exit 7
 fi
 
-cd "$WORK_DIR" || {
+SOURCE_NAME=$(basename -- "$SOURCE")
+
+if ! cp -- "$SOURCE" "$WORK_DIR/$SOURCE_NAME"; then
+    echo "Ошибка: не удалось скопировать исходный файл во временный каталог" >&2
+    exit 6
+fi
+
+if ! cd -- "$WORK_DIR"; then
     echo "Ошибка: не удалось перейти во временный каталог" >&2
-    exit 8
-}
+    exit 7
+fi
 
 case "$SOURCE_NAME" in
     *.c)
         echo "Сборка программы на C..."
-        cc -Wall -Wextra -pedantic -O2 -o "$OUTPUT" "$SOURCE_NAME" >build.log 2>&1
-        BUILD_RESULT=$?
+        if ! cc "$SOURCE_NAME" -o "$OUTPUT" >build.log 2>&1; then
+            cat build.log >&2
+            exit 10
+        fi
         ;;
-    *.cpp|*.cxx|*.cc)
+    *.cpp|*.cc|*.cxx)
         echo "Сборка программы на C++..."
-        c++ -Wall -Wextra -pedantic -O2 -o "$OUTPUT" "$SOURCE_NAME" >build.log 2>&1
-        BUILD_RESULT=$?
+        if ! c++ "$SOURCE_NAME" -o "$OUTPUT" >build.log 2>&1; then
+            cat build.log >&2
+            exit 10
+        fi
         ;;
     *.tex)
         echo "Сборка документа TeX..."
-        pdflatex -interaction=nonstopmode -halt-on-error "$SOURCE_NAME" >build.log 2>&1
-        BUILD_RESULT=$?
-        if [ "$BUILD_RESULT" -eq 0 ]; then
-            GENERATED_PDF="${SOURCE_NAME%.tex}.pdf"
-            if [ -f "$GENERATED_PDF" ] && [ "$GENERATED_PDF" != "$OUTPUT" ]; then
-                mv -- "$GENERATED_PDF" "$OUTPUT"
-            fi
+        if ! pdflatex -interaction=nonstopmode -halt-on-error "$SOURCE_NAME" >build.log 2>&1; then
+            cat build.log >&2
+            exit 10
+        fi
+        GENERATED_PDF="${SOURCE_NAME%.tex}.pdf"
+        if [ ! -f "$GENERATED_PDF" ]; then
+            echo "Ошибка: PDF-файл не был сформирован" >&2
+            exit 11
+        fi
+        if [ "$GENERATED_PDF" != "$OUTPUT" ]; then
+            mv -- "$GENERATED_PDF" "$OUTPUT"
         fi
         ;;
     *)
-        echo "Ошибка: неподдерживаемый тип файла '$SOURCE_NAME' (ожидаются .c, .cpp, .tex)" >&2
-        exit 9
+        echo "Ошибка: неподдерживаемое расширение файла '$SOURCE_NAME' (ожидается .c, .cpp или .tex)" >&2
+        exit 8
         ;;
 esac
 
-if [ "$BUILD_RESULT" -ne 0 ]; then
-    echo "Ошибка: сборка завершилась с кодом $BUILD_RESULT" >&2
-    cat build.log >&2
-    exit 10
-fi
-
 if [ ! -f "$OUTPUT" ]; then
-    echo "Ошибка: выходной файл '$OUTPUT' не был создан" >&2
+    echo "Ошибка: выходной файл '$OUTPUT' не создан" >&2
     exit 11
 fi
 
-if ! cp -- "$OUTPUT" "$SOURCE_DIR/$OUTPUT"; then
-    echo "Ошибка: не удалось скопировать '$OUTPUT' в '$SOURCE_DIR'" >&2
+if ! cp -- "$OUTPUT" "$LAUNCH_DIR/$OUTPUT"; then
+    echo "Ошибка: не удалось скопировать выходной файл в '$LAUNCH_DIR'" >&2
     exit 12
 fi
 
-echo "Успешно: создан файл '$SOURCE_DIR/$OUTPUT'"
+echo "Успешно: создан файл '$LAUNCH_DIR/$OUTPUT'"
+exit 0
