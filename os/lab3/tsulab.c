@@ -76,5 +76,5 @@ module_init(tsulab_init);
 module_exit(tsulab_exit);
 
 MODULE_LICENSE("GPL");
-MODULE_AUTHOR("Karina Grigoryeva");
+MODULE_AUTHOR("Karina Grigoreva");
 MODULE_DESCRIPTION("TSU OS Lab 3 Kernel Module");
