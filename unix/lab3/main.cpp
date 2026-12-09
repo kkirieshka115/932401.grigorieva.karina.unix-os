@@ -3,141 +3,165 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
-#include <map>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <unordered_map>
 #include <vector>
 
-#include <unistd.h>
+#include <openssl/evp.h>
 
 namespace fs = std::filesystem;
 
 namespace {
 
-constexpr std::uint64_t FNV_OFFSET_BASIS = 14695981039346656037ULL;
-constexpr std::uint64_t FNV_PRIME = 1099511628211ULL;
-constexpr std::size_t BUFFER_SIZE = 64 * 1024;
+constexpr std::size_t CHUNK_SIZE = 32768;
 
-std::uint64_t calculate_hash(const fs::path& path) {
-    std::ifstream input(path, std::ios::binary);
-    if (!input) {
-        throw std::runtime_error("не удалось открыть файл '" + path.string() + "'");
+std::string bytes_to_hex(const unsigned char* data, unsigned int length) {
+    std::ostringstream out;
+    out << std::hex << std::setfill('0');
+    for (unsigned int i = 0; i < length; ++i) {
+        out << std::setw(2) << static_cast<unsigned int>(data[i]);
+    }
+    return out.str();
+}
+
+std::string compute_sha1(const fs::path& file_path) {
+    std::ifstream stream(file_path, std::ios::binary);
+    if (!stream.is_open()) {
+        throw std::runtime_error("не удалось открыть файл: " + file_path.string());
     }
 
-    std::uint64_t hash = FNV_OFFSET_BASIS;
-    std::array<char, BUFFER_SIZE> buffer{};
+    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+    if (ctx == nullptr) {
+        throw std::runtime_error("не удалось выделить контекст SHA-1");
+    }
 
-    while (input) {
-        input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-        const std::streamsize bytes_read = input.gcount();
+    if (EVP_DigestInit_ex(ctx, EVP_sha1(), nullptr) != 1) {
+        EVP_MD_CTX_free(ctx);
+        throw std::runtime_error("ошибка инициализации SHA-1");
+    }
 
-        for (std::streamsize index = 0; index < bytes_read; ++index) {
-            hash ^= static_cast<unsigned char>(buffer[static_cast<std::size_t>(index)]);
-            hash *= FNV_PRIME;
+    std::array<char, CHUNK_SIZE> buffer{};
+    while (stream) {
+        stream.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize read_bytes = stream.gcount();
+        if (read_bytes > 0) {
+            if (EVP_DigestUpdate(ctx, buffer.data(), static_cast<std::size_t>(read_bytes)) != 1) {
+                EVP_MD_CTX_free(ctx);
+                throw std::runtime_error("ошибка расчёта SHA-1 для файла: " + file_path.string());
+            }
         }
     }
 
-    if (input.bad()) {
-        throw std::runtime_error("ошибка чтения файла '" + path.string() + "'");
+    if (stream.bad()) {
+        EVP_MD_CTX_free(ctx);
+        throw std::runtime_error("ошибка чтения файла: " + file_path.string());
     }
 
-    return hash;
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int digest_len = 0;
+    if (EVP_DigestFinal_ex(ctx, digest, &digest_len) != 1) {
+        EVP_MD_CTX_free(ctx);
+        throw std::runtime_error("ошибка завершения SHA-1");
+    }
+
+    EVP_MD_CTX_free(ctx);
+    return bytes_to_hex(digest, digest_len);
 }
 
-std::vector<fs::path> collect_files(const fs::path& root) {
-    std::vector<fs::path> files;
+std::vector<fs::path> scan_regular_files(const fs::path& base_dir) {
+    std::vector<fs::path> result;
+    std::error_code ec;
 
-    for (const fs::directory_entry& entry : fs::recursive_directory_iterator(root)) {
-        if (fs::is_regular_file(entry.symlink_status())) {
-            files.push_back(entry.path());
+    fs::recursive_directory_iterator it(
+        base_dir,
+        fs::directory_options::skip_permission_denied,
+        ec
+    );
+    if (ec) {
+        throw std::runtime_error("не удалось открыть каталог: " + ec.message());
+    }
+
+    for (const auto& entry : it) {
+        std::error_code status_ec;
+        if (fs::is_regular_file(entry.symlink_status(status_ec)) && !status_ec) {
+            result.push_back(entry.path());
         }
     }
 
-    std::sort(files.begin(), files.end());
-    return files;
+    std::sort(result.begin(), result.end());
+    return result;
 }
 
-void replace_with_hard_link(const fs::path& original,
-                            const fs::path& duplicate) {
-    static unsigned long counter = 0;
-    ++counter;
+void link_duplicate(const fs::path& kept_file, const fs::path& target_duplicate) {
+    const fs::path parent = target_duplicate.parent_path();
+    fs::path temp_link;
+    unsigned int attempt = 0;
 
-    const fs::path temporary = duplicate.parent_path() /
-        (".hardlink_tmp_" + std::to_string(getpid()) + "_" +
-         std::to_string(counter));
+    do {
+        temp_link = parent / (".tmp_dedup_" + std::to_string(++attempt) + "_" +
+                              target_duplicate.filename().string());
+    } while (fs::exists(temp_link));
 
-    fs::create_hard_link(original, temporary);
-
+    fs::create_hard_link(kept_file, temp_link);
     try {
-        fs::rename(temporary, duplicate);
+        fs::rename(temp_link, target_duplicate);
     } catch (...) {
-        std::error_code ignored_error;
-        fs::remove(temporary, ignored_error);
+        std::error_code ignore_ec;
+        fs::remove(temp_link, ignore_ec);
         throw;
     }
-}
-
-void print_usage(const char* program_name) {
-    std::cerr << "Использование: " << program_name << " <каталог>\n";
 }
 
 }
 
 int main(int argc, char* argv[]) {
     if (argc != 2) {
-        print_usage(argv[0]);
+        std::cerr << "Формат запуска: " << argv[0] << " <путь_к_каталогу>\n";
         return 1;
     }
 
     try {
-        const fs::path root = fs::absolute(argv[1]);
-
-        if (!fs::is_directory(root)) {
-            std::cerr << "Ошибка: указанный каталог не существует.\n";
+        const fs::path target_dir = fs::weakly_canonical(argv[1]);
+        if (!fs::exists(target_dir) || !fs::is_directory(target_dir)) {
+            std::cerr << "Ошибка: каталог '" << argv[1] << "' не найден.\n";
             return 2;
         }
 
-        const std::vector<fs::path> files = collect_files(root);
+        const std::vector<fs::path> files = scan_regular_files(target_dir);
+        std::cout << "Всего обычных файлов в каталоге: " << files.size() << '\n';
 
-        std::cout << "Найдено обычных файлов: " << files.size() << '\n';
-        for (const fs::path& file : files) {
-            std::cout << "  " << file.string() << '\n';
-        }
+        std::unordered_map<std::string, fs::path> hash_index;
+        std::size_t linked_total = 0;
 
-        std::map<std::uint64_t, fs::path> originals;
-        std::size_t replaced_count = 0;
+        for (const fs::path& current : files) {
+            const std::string sha1 = compute_sha1(current);
+            std::cout << sha1 << "  " << current.string() << '\n';
 
-        std::cout << "\nХэши файлов:\n";
-        for (const fs::path& file : files) {
-            const std::uint64_t hash = calculate_hash(file);
-            std::cout << "  " << std::hex << hash << std::dec
-                      << "  " << file.string() << '\n';
-
-            const auto [iterator, inserted] = originals.emplace(hash, file);
-            if (inserted) {
+            auto [pos, is_new] = hash_index.emplace(sha1, current);
+            if (is_new) {
                 continue;
             }
 
-            const fs::path& original = iterator->second;
-            if (fs::equivalent(original, file)) {
-                std::cout << "    Уже является жёсткой ссылкой на: "
-                          << original.string() << '\n';
+            const fs::path& kept = pos->second;
+            if (fs::equivalent(kept, current)) {
+                std::cout << "  -> уже ссылается на " << kept.string() << '\n';
                 continue;
             }
 
-            replace_with_hard_link(original, file);
-            ++replaced_count;
-            std::cout << "    Заменён жёсткой ссылкой на: "
-                      << original.string() << '\n';
+            link_duplicate(kept, current);
+            ++linked_total;
+            std::cout << "  -> заменено жёсткой ссылкой на " << kept.string() << '\n';
         }
 
-        std::cout << "\nГотово. Заменено файлов: "
-                  << replaced_count << ".\n";
+        std::cout << "Обработка завершена. Создано жёстких ссылок: " << linked_total << '\n';
         return 0;
-    } catch (const std::exception& error) {
-        std::cerr << "Ошибка: " << error.what() << '\n';
+    } catch (const std::exception& ex) {
+        std::cerr << "Ошибка выполнения: " << ex.what() << '\n';
         return 3;
     }
 }
