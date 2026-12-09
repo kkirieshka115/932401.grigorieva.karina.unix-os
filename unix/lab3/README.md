@@ -38,10 +38,10 @@
 
 # Ожидаемый результат при запуске программы:
 
-Найдено обычных файлов: 3
-    /home/akkira/unix3/test-data/a.txt
-    /home/akkira/unix3/test-data/c.txt
-    /home/akkira/unix3/test-data/sub/b.txt
+    Найдено обычных файлов: 3
+        /home/akkira/unix3/test-data/a.txt
+        /home/akkira/unix3/test-data/c.txt
+        /home/akkira/unix3/test-data/sub/b.txt
 
     Хэши файлов:
       782e1488cd5a68b7  /home/akkira/unix3/test-data/a.txt
