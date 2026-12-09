@@ -38,16 +38,16 @@
 
 # Ожидаемый результат при запуске программы:
 
-    Найдено обычных файлов: 3
-      /путь/к/test-data/a.txt
-      /путь/к/test-data/c.txt
-      /путь/к/test-data/sub/b.txt
+Найдено обычных файлов: 3
+    /home/akkira/unix3/test-data/a.txt
+    /home/akkira/unix3/test-data/c.txt
+    /home/akkira/unix3/test-data/sub/b.txt
 
     Хэши файлов:
-      388318075498b887  /путь/к/test-data/a.txt
-      63c75a75f0b9eb5a  /путь/к/test-data/c.txt
-      388318075498b887  /путь/к/test-data/sub/b.txt
-        Заменён жёсткой ссылкой на: /путь/к/test-data/a.txt
+      782e1488cd5a68b7  /home/akkira/unix3/test-data/a.txt
+      1e01cc242bb1a9a9  /home/akkira/unix3/test-data/c.txt
+      782e1488cd5a68b7  /home/akkira/unix3/test-data/sub/b.txt
+        Заменён жёсткой ссылкой на: /home/akkira/unix3/test-data/a.txt
 
     Готово. Заменено файлов: 1.
 
