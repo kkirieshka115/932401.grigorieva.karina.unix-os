@@ -1,12 +1,13 @@
-CXX ?= g++
-CXXFLAGS ?= -std=c++17 -Wall -Wextra -Wpedantic -O2
-TARGET = hardlink_dedup
-SOURCE = main.cpp
+CXX := g++
+CXXFLAGS := -std=c++17 -Wall -Wextra -Wpedantic -O2
+LDLIBS := -lcrypto
+TARGET := dedup_links
+SRC := main.cpp
 
 all: $(TARGET)
 
-$(TARGET): $(SOURCE)
-	$(CXX) $(CXXFLAGS) -o $(TARGET) $(SOURCE)
+$(TARGET): $(SRC)
+	$(CXX) $(CXXFLAGS) $(SRC) -o $(TARGET) $(LDLIBS)
 
 clean:
 	rm -f $(TARGET)
