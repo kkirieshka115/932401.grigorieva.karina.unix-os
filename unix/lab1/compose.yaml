@@ -1,0 +1,8 @@
+services:
+  worker:
+    build: .
+    volumes:
+      - shared_vol:/shared
+
+volumes:
+  shared_vol:
