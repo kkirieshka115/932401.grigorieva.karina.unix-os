@@ -149,13 +149,13 @@ int main(int argc, char* argv[]) {
 
             const fs::path& kept = pos->second;
             if (fs::equivalent(kept, current)) {
-                std::cout << "  -> уже ссылается на " << kept.string() << '\n';
+                std::cout << "  Уже ссылается на: " << kept.string() << '\n';
                 continue;
             }
 
             link_duplicate(kept, current);
             ++linked_total;
-            std::cout << "  -> заменено жёсткой ссылкой на " << kept.string() << '\n';
+            std::cout << "  Заменено жёсткой ссылкой на: " << kept.string() << '\n';
         }
 
         std::cout << "Обработка завершена. Создано жёстких ссылок: " << linked_total << '\n';
