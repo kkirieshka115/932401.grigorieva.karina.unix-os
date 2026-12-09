@@ -42,7 +42,7 @@
     22596363b3de40b06f981fb85d82312e8c0ed511  /home/akkira/unix3/test-data/a.txt
     44d7304d010a387c17025aa84457ed28cc99f086  /home/akkira/unix3/test-data/c.txt
     22596363b3de40b06f981fb85d82312e8c0ed511  /home/akkira/unix3/test-data/sub/b.txt
-      -> заменено жёсткой ссылкой на /home/akkira/unix3/test-data/a.txt
+      Заменено жёсткой ссылкой на: /home/akkira/unix3/test-data/a.txt
     Обработка завершена. Создано жёстких ссылок: 1
 
 После выполнения программы у файлов `a.txt` и `sub/b.txt` в выводе `ls -li` совпадает номер индексного дескриптора (inode), а счётчик жёстких ссылок увеличивается с 1 до 2.
