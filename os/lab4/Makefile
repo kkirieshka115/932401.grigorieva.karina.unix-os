@@ -1,9 +1,10 @@
 obj-m += tsulab.o
 
-KBUILD_MODPOST_WARN := 1
+KDIR ?= /lib/modules/$(shell uname -r)/build
+PWD := $(CURDIR)
 
 all:
-	make -C /home/akkira/wsl-kernel M=$(PWD) modules
+	make -C $(KDIR) M=$(PWD) modules
 
 clean:
-	make -C /home/akkira/wsl-kernel M=$(PWD) clean
+	make -C $(KDIR) M=$(PWD) clean
